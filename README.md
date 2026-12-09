@@ -1,7 +1,7 @@
 # can-dev — CAN 开发者中心
 
 Cerulean Aviation Network 的开发者中心：成员在这里自助注册 OAuth 应用，管理
-回调地址、权限和密钥。它接管的是 `scripts/oauth-client.mjs` 原本手工干的事 ——
+回调地址、权限和密钥。它接管的是 can-api 的 `cmd/oauth-client` 原本手工干的事 ——
 读写的是同一张 `oauthClient` 表。
 
 `/docs` 是**接口文档** —— 网络对外开放的那几个端点，连同统一登录的完整说明。
@@ -92,6 +92,8 @@ OAuth 回调也核实网络身份与 userinfo 的主体一致后才发放本站�
 scope，全在 can-api 的 `internal/oauth/registry.go`。应用名称去除首尾空白后须为
 1–120 个 UTF-8 字节；`invalid_name` 显示四语言提示，`name_reserved` 和其他错误
 仍显示上游 `message`。前端不重复校验。
+
+应用注册和编辑表单可选 `flightplan` 权限，用于读取、提交和撤销飞行计划，以及管理 SimBrief 关联和导入。
 
 **停用和启用走独立端点。** 应用卡片发送
 `POST /api/clients/{id}/disabled`，服务端转到 can-api 的
