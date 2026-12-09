@@ -1,7 +1,7 @@
 # can-dev — CAN 开发者中心
 
 Cerulean Aviation Network 的开发者中心：成员在这里自助注册 OAuth 应用，管理
-回调地址、权限和密钥。它接管的是 `scripts/oauth-client.mjs` 原本手工干的事 ——
+回调地址、权限和密钥。它接管的是 can-api 的 `cmd/oauth-client` 原本手工干的事 ——
 读写的是同一张 `oauthClient` 表。
 
 `/docs` 是**接口文档** —— 网络对外开放的那几个端点，连同统一登录的完整说明。
