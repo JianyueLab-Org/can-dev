@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 CAN 开发者中心。成员在这里自助注册 OAuth 应用；它接管的是
-`scripts/oauth-client.mjs` 手工干的事，读写同一张 `oauthClient` 表。它同时是
+can-api 的 `cmd/oauth-client` 手工干的事，读写同一张 `oauthClient` 表。它同时是
 **接口文档**的家（`/docs`，原来在 can-web 的 `/developers`）和**地面图预览**的
 家（`/ground`，见下）。
 Astro SSR + Vue 岛屿 + Tailwind v4，形状照 can-web。README 是给人读的那一份。
