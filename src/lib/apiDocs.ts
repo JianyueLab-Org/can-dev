@@ -1886,7 +1886,7 @@ const SERVERS: ApiEndpoint = {
   summary: "Where the network's FSD, voice and datafeed servers are.",
   body: [
     "The addresses a client needs in order to connect, grouped by kind: `fsd` (FSD servers), `audio` (the Mumble voice server), `voice` (the newer can-voice server), `datafeed` (the live feed) and `automation` (the authenticated controller automation plane). Ask for this instead of compiling a hostname in — that is exactly what this endpoint exists to replace, and a client that reads it turns the network's next move into a row edit rather than a release.",
-    "Unauthenticated, and it has to be: a client must learn where FSD is *before* it can sign in, so the order does not reverse. It is also reachable at `https://ceruleanavi.net/api/v1/servers` through the main site's allow-list proxy, which is the hostname to prefer from mainland China.",
+    "Unauthenticated, and it has to be: a client must learn where FSD is *before* it can sign in, so the order does not reverse. Use `https://api.ceruleanavi.net/api/v1/servers`. The legacy address `https://ceruleanavi.net/api/v1/servers` is supported until 2026-12-31 inclusive and is not guaranteed from 2027-01-01.",
   ],
   auth: "none",
   cors: false,
