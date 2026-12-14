@@ -15,7 +15,6 @@
     "format:check": "prettier --check .",
     "typecheck": "astro check && vue-tsc --noEmit -p tsconfig.vue.json",
     "test": "bun test",
-    "verify:ground": "bun run scripts/verify-ground-port.ts",
     "check:pages": "can-ui-check-pages dev",
     "lint": "bun run format:check && bun run typecheck && bun test"
   },
