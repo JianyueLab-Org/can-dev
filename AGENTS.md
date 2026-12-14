@@ -27,9 +27,6 @@ bun run dev        # :4322（4321 留给 can-web，两个常常同时开着）
 bun run lint       # format:check + astro check + vue-tsc + bun test
 bun run check:pages # 站点注册表里的页面都有路由
 bun run build && bun run start
-
-# 地面图那两份移植有没有漂（要本地有 Ground 和 Sector 两个仓库；不在 CI 里）
-bun run verify:ground
 ```
 
 门禁是 `bun run lint`、`bun run build`、`bun run check:pages`，CI（`.github/workflows/check.yml`）跑同样三条。
@@ -93,14 +90,8 @@ Direct2D 的虚线段长以描边宽度为单位、线帽是平的，这边也�
 在这里"顺手改正确一点"，预览就和管制员机器上装的那份对不上了，而那是一个预览
 工具唯一不能犯的错。
 
-对得上是**可以证明的**，改完跑一次 `bun run verify:ground`：它
-拿 `Ground/<FIR>/airports/*.json` 加 `<FIR>.sct`、`<FIR>.ese`、`GRpluginStands.txt`
-和 `Ground/NavData/naip.json` 跑一遍 `buildAirportFromSource`（有
-`Ground/<FIR>/layers/<ICAO>.json` 的机场跑 `buildPrebuiltAirport`），
-与扇区包中选定的 `ground.json` 逐字节比较。选目录的规则和 `merge.py` 一样：
-`Plugins/CANGroundRender/` 存在就用它，否则用 `Plugins/GroundMap/`。选定目录内
-缺少 `ground.json` 或产物不一致时以非零状态退出。检查范围和结果以命令输出为准。
-两个参数的 `undefined` 和 `[]` 不是一回事：
+Sector 已归档，扇区包里的 `ground.json` 停在 `v2610.2`，不再与 Ground 逐字节比对。
+`buildAirportFromSource` 两个参数的 `undefined` 和 `[]` 不是一回事：
 `undefined` 是"没有扇区文件，跑道用 OSM 近似"，`[]` 是"扇区文件在，但它没有这
 个机场的跑道行"（ZL02、ZL03 那种只在站位表里的场，产物里本来就没有跑道层）。
 
@@ -108,8 +99,7 @@ Direct2D 的虚线段长以描边宽度为单位、线帽是平的，这边也�
 陆 `.sct` 和九份 `GRpluginStands.txt` 里的五份是 GBK，剩下的是 UTF-8，文件里没有
 一个字说自己是哪种。`decodeGroundText()` 是 `common.read_text()` 的逐行移植：先
 严格 UTF-8（两种里只有它能被证明），再 GBK，最后才有损兜底。一律 `file.text()` 或
-`readFileSync(p, "utf8")` 会把每个 GBK 机位名变成 U+FFFD —— 两边同时这么错的时候
-这个脚本是绿的，只有这边解对了它才会指出产物没重新合并。
+`readFileSync(p, "utf8")` 会把每个 GBK 机位名变成 U+FFFD。
 
 **不登录、不上传、没有后端路由**，这三件事是一件事。`src/lib/nav.ts` 的 `PROTECTED_PREFIXES` 里没
 有它：改扇区包的人不一定注册过 OAuth 应用。文件在浏览器里解析：地面数据跟着扇
