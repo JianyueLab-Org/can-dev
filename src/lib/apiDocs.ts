@@ -24,7 +24,7 @@
  *   happened to coincide, because the legacy allow-list proxy in
  *   `src/pages/api/[...path].ts` still answers these paths on `ceruleanavi.net`.
  *   Here they do not coincide at all: `platform.ceruleanavi.net/api/v1/atis` is a
- *   404. `withOrigin` therefore takes **two** origins and each endpoint says
+ *   404. `withOrigin` therefore takes separate origins and each endpoint says
  *   which one serves it — see `ApiHost`.
  * - **Nothing addresses the reader as "this site".** The prose below names
  *   can-api, can-web and the radar explicitly, because on a third site every
@@ -947,8 +947,8 @@ const OAUTH_TOKEN: ApiEndpoint = {
     "Exchange an authorization code — or a refresh token — for an access token.",
   body: [
     "`application/x-www-form-urlencoded` only. Confidential clients authenticate with HTTP Basic (`client_secret_basic`) or a `client_secret` field (`client_secret_post`); public clients send only `client_id` and rely on PKCE.",
-    "**Refresh tokens rotate.** Every refresh returns a new one and invalidates the one you sent, so store what comes back. Presenting an already-rotated refresh token is treated as a leak and revokes the whole grant — both the thief and the real client are logged out, which is the only safe reading when the two are indistinguishable.",
-    "A refresh token is only issued when the member granted `offline_access`, and an id_token only when the grant holds `openid`.",
+    "**Refresh tokens rotate.** A successful refresh invalidates the token you sent. Store the replacement if the response includes one. Reusing a rotated refresh token revokes the grant; serialize refreshes for the same grant rather than sending them concurrently.",
+    "A refresh token is returned only if the resulting scopes still include `offline_access`. An `id_token` is returned only if they include `openid`. Its `auth_time`, when present, records the original sign-in, not the refresh.",
   ],
   auth: "oauthClient",
   cors: true,
@@ -990,7 +990,7 @@ const OAUTH_TOKEN: ApiEndpoint = {
       name: "scope",
       type: "string",
       description:
-        "`refresh_token` only, to narrow the grant. It can never widen it.",
+        "`refresh_token` only. Omit it to keep the current scopes, or send a space-separated subset. Dropping `offline_access` means no replacement refresh token is issued.",
     },
     {
       name: "client_id",
@@ -1073,6 +1073,10 @@ const OAUTH_USERINFO: ApiEndpoint = {
       when: "`insufficient_scope` — the token does not hold `openid`.",
     },
     { code: 429, when: "Rate limited." },
+    {
+      code: 500,
+      when: "`server_error` — the member claims could not be loaded.",
+    },
   ],
   example: {
     request: `curl '{origin}/api/oauth/userinfo' -H 'Authorization: Bearer can_at_...'`,
@@ -1098,10 +1102,10 @@ const OAUTH_INTROSPECT: ApiEndpoint = {
   body: [
     "Access tokens are **opaque strings, not JWTs**. That is a deliberate trade: you cannot verify one offline, but a member who revokes your app on https://ceruleanavi.net/account/apps stops you the same second rather than an hour later. This endpoint is how a resource server of your own checks one.",
     'A client may only introspect its own tokens. Anything else answers `{"active": false}` — otherwise every registered app could use this to confirm that some string it found is a live token.',
-    "**Confidential clients only.** A public client is refused with 401 even with a correct `client_id`: a client id is public by construction, and an introspection endpoint open to it would be an oracle for stolen tokens.",
+    "**Confidential clients only.** Call this from your server. The endpoint does not support browser CORS preflight, and a client secret must never be shipped to a browser.",
   ],
   auth: "oauthClient",
-  cors: true,
+  cors: false,
   limit: "oAuthUserinfo",
   limitScope: "per IP (its own counter, same rule as userinfo)",
   fields: [
@@ -1136,15 +1140,17 @@ const OAUTH_REVOKE: ApiEndpoint = {
   id: "oauth-revoke",
   methods: ["POST"],
   path: "/api/oauth/revoke",
-  summary: "Sign the member out of your app (RFC 7009).",
+  summary: "Revoke a token or its grant (RFC 7009).",
   body: [
-    "Revokes exactly the token you send, and only if it was issued to your client. Revoking a refresh token does **not** revoke access tokens already issued from it — to sign a member out, revoke both, or the access token keeps working until it expires (one hour).",
-    "Always answers 200, including for a token that is unknown, expired or belongs to someone else. A revocation endpoint that 404s is a way to ask whether a string is a live token.",
+    "Revoking an access token invalidates only that token. Revoking a refresh token invalidates the entire grant, including access and refresh tokens issued under it. Only tokens issued to your client can be revoked.",
+    "After successful client authentication, returns 200 with no body for both a successful revocation and an unknown token or a token belonging to another client.",
     "Public clients authenticate with `client_id` alone here, as at the token endpoint.",
   ],
   auth: "oauthClient",
   cors: true,
-  limitScope: "—",
+  limit: "oAuthTokenFail",
+  limitScope:
+    "shared client authentication failure budget with token and introspection, per client and IP (per IP for an unknown client)",
   fields: [
     {
       name: "token",
@@ -1163,6 +1169,7 @@ const OAUTH_REVOKE: ApiEndpoint = {
     { code: 200, when: "Done, or there was nothing to do. No body." },
     { code: 400, when: "`invalid_request` — the form body could not be read." },
     { code: 401, when: "`invalid_client`." },
+    { code: 429, when: "Client authentication is rate limited." },
   ],
 };
 
@@ -1184,7 +1191,7 @@ const DATAFEED: ApiEndpoint = {
   summary: "Everyone connected to the network right now.",
   body: [
     "One document describing the whole network at this instant: `general` (a summary), `pilots`, `controllers` and `atis`. It is what the live map draws and what every third-party traffic display should read. Built fresh per request — there is no cache and the response carries `Cache-Control: no-store`.",
-    "The same document is served at `/api/v1/data/data.json`. That is a byte-identical alias, added so new consumers can stay under one namespace; `/v1/data.json` is the original path and is what the existing clients fetch, so neither is going away.",
+    "`/api/v1/data/data.json` is an alias with the same response schema. Both paths return the snapshot at the time of the request.",
     "**A pilot's `latitude`/`longitude` are JSON numbers while a controller's are JSON strings.** That is not a bug and must not be normalised: it is inherited from the Python server this replaced, both readers depend on it, and it is pinned by a golden-file test in can-fsd. Parse a controller's position with `parseFloat`.",
   ],
   auth: "none",
@@ -1206,9 +1213,10 @@ const DATAFEED: ApiEndpoint = {
     {
       "cid": "1234", "callsign": "CCA1501", "name": "Someone",
       "visual_range": 40, "logon_time": "2026-08-19 09:14:22",
-      "send_time": 1787136661.42,
+      "send_time": 1787136661.42, "position_time": 1787136661.12,
       "latitude": 40.0741, "longitude": 116.5908,
       "altitude": 11200, "groundspeed": 310, "transponder": 2000,
+      "transponder_mode": "Y", "assigned_beacon_code": "2000",
       "heading": 118.4, "pitch": -0.7, "bank": 0.2,
       "vertical_speed": 1800, "ground_track": 119.1,
       "tracked_by": "ZBAA_APP",
@@ -1236,9 +1244,11 @@ const DATAFEED: ApiEndpoint = {
 }`,
   },
   notes: [
-    "**The contract is one-directional: adding a key is free, renaming or retyping one is not.** can-fsd's `datafeed_test.go` walks a committed golden document and asserts the live feed still carries every key at the same JSON type. That is what let `track`, `vertical_speed` and `ground_track` be added without touching a single reader. When a field genuinely has to change, add the replacement, move the readers, then drop the original.",
+    "The feed can gain new fields. Consumers should ignore keys they do not recognize.",
     "Position and attitude keys (`latitude`, `longitude`, `altitude`, `groundspeed`, `transponder`, `heading`, `pitch`, `bank`) are **absent** until the pilot's first position packet arrives, rather than present and zero.",
-    '`vertical_speed` and `ground_track` are derived, but they are **not** absent until the aircraft moves — they are written in the same block as the coordinates, so they appear exactly when those do and read `0` while the aircraft is stationary. Do not treat a missing key as "unknown" for these two: a parked aircraft reports `ground_track: 0`, which is due north, and a client that draws it will point every stationary aircraft at the top of the screen. Use `groundspeed` to decide whether the track means anything.',
+    "`position_time` is the last coordinate update in Unix seconds (fractional), omitted until coordinates arrive. `send_time` tracks the last position packet and can advance without a new coordinate sample. Use `position_time` for coordinate freshness.",
+    "`transponder` is the reported squawk as a number. `transponder_mode` and `assigned_beacon_code` are separate, optional strings; keep the assigned code as a string to preserve leading zeroes.",
+    "`altitude` is pressure altitude in feet. `vertical_speed` is in feet per minute and is zero until two position samples are available. `ground_track` is in degrees clockwise from north and is zero before the first movement. Do not use a stationary aircraft's track as its heading.",
     "`text_atis` is always an array — never `null` — even for a controller who has posted nothing.",
     "`general.version` is the **network's name**, taken from can-fsd's config (`\"CAN BETA TEST\"` today), and it is also each controller's `server` field. It is not a protocol or API version, and it is not the FSD banner, which must keep saying `VATSIM FSD` or older EuroScope builds drop the connection.",
     "`general.socket` and `general.user` always report the same number. They were separate counters in the Python server; a connection is only registered once here. The keys stay for compatibility.",
@@ -1255,7 +1265,7 @@ const DATAFEED_EVENTS: ApiEndpoint = {
   host: "fsd",
   summary: "The same feed as a live stream — snapshot, then only what changed.",
   body: [
-    "Server-Sent Events. On connect you get one `snapshot` event carrying the whole document `/v1/data.json` would have returned; after that, one `update` per second carrying **only** the entries that changed and the callsigns that went away. A network where nothing moved sends nothing.",
+    "Server-Sent Events. On connect you get one `snapshot` event with the full feed. The server checks for changes once per second and sends an `update` only when an entry changes or is removed. An idle stream still sends keepalive comments.",
     "It is built from the identical `BuildDatafeed` output, diffed — so the stream and `data.json` are one contract and not two, and a field added to one is a field added to both. Also served at `/api/v1/data/events`.",
     "**Treat `snapshot` as the only event that replaces whole state.** In an `update`, each entry under `changed` fully replaces the previous value for that callsign, and each string under `removed` is a callsign that disconnected. Nothing else is implied — there is no ordering guarantee beyond that, and none is needed, because every entry is self-contained per callsign.",
   ],
@@ -1289,7 +1299,7 @@ data: {"update":1787136665,"pilots":{"removed":["CCA1501"]},"controllers":{},"at
   notes: [
     "**A subscriber that falls behind is dropped, not buffered.** The per-connection queue is 16 events deep; when a new update finds it full, the subscriber is disconnected, so one slow reader cannot stall the broker for everyone. Reconnect and take the fresh `snapshot` as the new truth; do not try to stitch it onto what you had.",
     "A comment line `: keepalive` arrives every 15 seconds. It is not an event — it exists so idle connections survive proxies that time out silent streams.",
-    "Every `update` carries all three groups, `pilots`, `controllers` and `atis`; a group where nothing changed is an empty object `{}`, and within a group `changed` and `removed` are omitted when empty. Neither means *that collection is now empty*.",
+    "`update` is the feed timestamp in Unix seconds. A group with no changes is `{}`; missing `changed` or `removed` arrays mean there is nothing to apply. Never clear a collection because its delta is empty.",
     "The response carries `X-Accel-Buffering: no` so a reverse proxy does not hold the stream. If you deploy your own proxy in front of a consumer, do the same.",
     "The broker is idle while nobody is watching and rebuilds the feed when the first subscriber connects, so the first `snapshot` is always current rather than whatever the last tick left behind.",
   ],
@@ -1524,6 +1534,7 @@ const AUTH_SESSION: ApiEndpoint = {
       code: 403,
       when: "`insufficient_scope` — the token does not carry `profile`.",
     },
+    { code: 500, when: "`internal_error` — the session could not be loaded." },
   ],
   example: {
     request:
