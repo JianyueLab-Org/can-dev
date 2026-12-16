@@ -16,8 +16,8 @@
  *
  * - **地址来自环境变量，不是 `Astro.url.origin`。** 在 can-web 上这两者恰好
  *   相等（那个站的转发白名单让这些路径仍然在 ceruleanavi.net 上应答），在这里
- *   完全不等 —— `platform.ceruleanavi.net/api/v1/atis` 是 404。而且不是一个地址
- *   而是两个：同意页在 can-web，其余在 can-api。
+ *   完全不等 —— `platform.ceruleanavi.net/api/v1/atis` 是 404。授权同意页在主站，
+ *   实时数据流在 datafeed 域名，其余文档化接口在会员 API 域名。
  * - **每条限流去查运行中的表**，所以写出来的数字就是实际生效的数字。
  */
 import SiteLayout from "@/layouts/SiteLayout.astro";
