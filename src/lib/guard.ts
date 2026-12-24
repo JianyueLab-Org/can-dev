@@ -70,7 +70,7 @@ export function requireSession(context: APIContext): Guarded {
   return { ok: true, session };
 }
 
-/** can-web 的失败原样传下去，状态码也一并保留。 */
+/** can-api 的失败原样传下去，状态码也一并保留。 */
 export function relay(result: {
   status: number;
   error: string;

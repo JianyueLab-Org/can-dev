@@ -13,7 +13,7 @@ import { safeNext, takePending, writeSession } from "@/lib/session";
  * can-web 跳回来的落点。
  *
  * 顺序是有讲究的：**先比 state，再拿授权码去换**。反过来写的话，一个攻击者
- * 塞进来的授权码会先被兑换掉（在 can-web 那边留下一次使用记录，还会把他的账
+ * 塞进来的授权码会先被兑换掉（在 can-api 那边留下一次使用记录，还会把他的账
  * 号和这个浏览器绑上），然后我们才发现 state 对不上。
  *
  * state 用定时安全比较。它不是密钥，但这是一个逐字符比较能被计时区分的地方，
@@ -63,7 +63,7 @@ export const GET: APIRoute = async ({ cookies, url, redirect }) => {
       name: member.name,
       accessToken: tokens.access_token,
       // 比令牌自己早 30 秒过期：一个「刚好还没过期」的令牌发出去，会在
-      // can-web 那边变成 401，而这里表现为一次莫名其妙的失败。
+      // can-api 那边变成 401，而这里表现为一次莫名其妙的失败。
       expiresAt: Date.now() + Math.max(0, tokens.expires_in - 30) * 1000,
       developer: member.developer,
       rating: member.rating,
