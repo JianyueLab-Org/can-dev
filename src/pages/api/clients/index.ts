@@ -4,11 +4,11 @@ import { createClient, listClients } from "@/lib/canApi";
 import { relay, requireSession } from "@/lib/guard";
 
 /**
- * 页面里的岛屿要读写应用时走这里，而不是直接打 can-web。
+ * 页面里的岛屿要读写应用时走这里，而不是直接打 can-api。
  *
  * 这一层唯一的工作就是**把访问令牌留在服务端**：cookie 是加密的、HttpOnly 的，
  * 浏览器里的 JavaScript 既读不到它也不需要读到它。校验一概不在这里做 —— 规则
- * 属于 can-web 的 registry.ts，在两处各写一遍就是让它们开始漂移。
+ * 属于 can-api 的 internal/oauth/registry.go，在两处各写一遍就是让它们开始漂移。
  */
 
 export const GET: APIRoute = async (context) => {

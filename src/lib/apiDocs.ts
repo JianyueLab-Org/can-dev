@@ -299,7 +299,7 @@ const ATIS_CONFIG: ApiEndpoint = {
     { code: 429, when: "Rate limited." },
     {
       code: 500,
-      when: '`{"error": "config_invalid", "message": …}` — the published file failed validation; `message` names each reason (no stations, a station with no identifier or frequency, an unknown `atis_type`, a duplicate callsign).',
+      when: '`{"error": "config_invalid", "message": …}` — the published file could not be read or failed validation. `message` is generic and does not name the reason.',
     },
   ],
   example: {
@@ -352,7 +352,7 @@ const METAR: ApiEndpoint = {
   summary: "The METAR and/or TAF for one station.",
   body: [
     "A bare weather lookup for desktop clients and scripts that want the report text itself. METAR sources, in order: NOAA, etops, VATSIM, then CMA's avimet.nmc.cn. The last serves decoded fields, so its METAR is assembled and carries only wind, cloud, temperature and QNH, with no `METAR` prefix. TAF sources: NOAA, then etops.",
-    "Reports are cached per station for 10 minutes.",
+    "Reports are cached per station for 10 minutes, and a missing report for one minute.",
     'A report is an empty string rather than an error status when no source has one — the caller can then tell "no report for this station" from "the service is down", which a non-2xx would blur.',
     "`format` picks the shape. The default (`json`) is the object below. `pre` and `raw` are plain-text answers for two non-browser readers that poll: `pre` is the one report wrapped in `<pre>…</pre>` (what TopSky's weather window scrapes), `raw` is the bare report with any leading `METAR`/`SPECI` word removed so the line starts with the station (what can-fsd reads). Both fold the report onto one line, take one report per request — `type=all` is refused — and answer an empty `<pre></pre>` or empty body when there is no report.",
   ],
@@ -444,7 +444,7 @@ const TRACK: ApiEndpoint = {
     },
     {
       code: 429,
-      when: 'Rate limited — `{"error": "rate_limited", …}` with `Retry-After`. This answer carries no CORS header.',
+      when: 'Rate limited — `{"error": "rate_limited", …}` with `Retry-After`.',
     },
     {
       code: 500,
@@ -519,7 +519,7 @@ const ROUTE: ApiEndpoint = {
     },
     {
       code: 429,
-      when: "Rate limited. This answer carries no CORS header.",
+      when: "Rate limited.",
     },
     {
       code: 503,
@@ -559,7 +559,8 @@ const CLIENTS_LATEST: ApiEndpoint = {
   summary: "Is there a newer version of a desktop client?",
   body: [
     "Without parameters this returns independently released applications in `apps`: `audio-for-can` (the C# controller voice client), `atis-for-can` (the C# ATIS client), `can-pilot` and `can-downloader`. There is no shared release version and `clients` is empty. A specific audio or ATIS check retains `clients[name]` for existing consumers. An application with no matching release package is absent rather than replaced with a retired Python client.",
-    "Each `apps` entry carries `name`, `version`, `publishedAt`, `prerelease`, `size`, `sha256` (when GitHub recorded one), `download` (our relay), `notes` (the release page), `origin` (the GitHub asset) and `changelog` (the release body, Markdown). Audio and ATIS include `platforms.win-x64` with that platform's download, origin, size and optional SHA-256. An app's version is its newest stable release; a prerelease is offered only while the app has no stable one.",
+    "Each `apps` entry carries `name`, `version`, `publishedAt`, `prerelease`, `size`, `sha256` (when GitHub recorded one), `download` (our relay), `notes` (the release page), `origin` (the GitHub asset) and `changelog` (the release body, Markdown). These describe the default package, `win-x64`. `platforms` maps every package the release carries to its own download, origin, size and optional SHA-256; the keys are `win-x64`, `osx-arm64`, `osx-universal` and `linux-x64`. An app's version is its newest stable release; a prerelease is offered only while the app has no stable one.",
+    "`can-sector-data`, the controller client's sector package, is answered only when `client` names it. It is not in the catalogue, and its only platform key is `any`.",
     'With `client` and `version` it answers the question directly, so every client agrees on what "newer" means rather than each writing its own comparison. Versions are compared numerically field by field and a leading `v` is ignored — as strings, `2.0.10` sorts before `2.0.9` and the check either nags forever or never fires. Every run of digits counts, including one in a suffix: `2.1.0-rc1` reads as `2.1.0.1` and compares *newer* than `2.1.0`.',
     "What to do about an update is the client's business. The design is *tell the user, let them choose* — never a silent self-update.",
     "The update example below shows only compatibility and update fields. The full response also includes apps.",
@@ -573,7 +574,7 @@ const CLIENTS_LATEST: ApiEndpoint = {
       name: "client",
       type: "string",
       description:
-        "One of `audio-for-can`, `atis-for-can`, `can-pilot`, `can-downloader`, or the retired `msfs-for-can` / `xpc-for-can` (answered with can-pilot). Every successful response includes `apps`. Audio and ATIS checks also retain top-level `version`, `publishedAt`, `notes` and `clients` for existing consumers. Adds `client` (the requested name as a string) and `update` (`available`, `current`, `latest`), compared against that product's own release.",
+        "One of `audio-for-can`, `atis-for-can`, `can-pilot`, `can-downloader`, `can-sector-data`, or the retired `msfs-for-can` / `xpc-for-can` (answered with can-pilot). Every successful response includes `apps`. Audio and ATIS checks also retain top-level `version`, `publishedAt`, `notes` and `clients` for existing consumers. Adds `client` (the requested name as a string) and `update` (`available`, `current`, `latest`), compared against that product's own release.",
     },
     {
       name: "version",
@@ -631,7 +632,7 @@ const CLIENTS_DOWNLOAD: ApiEndpoint = {
   summary: "Download a client through us instead of from GitHub.",
   body: [
     "`github.com` and `objects.githubusercontent.com` are unreliable from the mainland — a 60 MB release asset routinely crawls or stops halfway — so the bytes are relayed through this origin, which members can already reach. This is the link `/api/v1/clients/latest` hands out and the one the download centre uses.",
-    "It is **not an open proxy**: the upstream URL only ever comes out of the resolved release for a fixed set of repositories, keyed by a whitelist of four names, and nothing the caller sends is used to build it.",
+    "It is **not an open proxy**: the upstream URL only ever comes out of the resolved release for a fixed set of repositories, keyed by a fixed list of names, and nothing the caller sends is used to build it.",
     "When GitHub records a SHA-256 digest for a release asset, a `GET` downloads and hashes the whole file before sending a byte. A mismatch is a 502 `checksum_mismatch` rather than bytes nobody published.",
   ],
   auth: "none",
@@ -644,7 +645,7 @@ const CLIENTS_DOWNLOAD: ApiEndpoint = {
       type: "string",
       required: true,
       description:
-        "One of `audio-for-can`, `atis-for-can`, `can-pilot`, `can-downloader`. The retired `msfs-for-can` and `xpc-for-can` answer 404 — can-pilot replaces both.",
+        "One of `audio-for-can`, `atis-for-can`, `can-pilot`, `can-downloader`, `can-sector-data`. The retired `msfs-for-can` and `xpc-for-can` answer 404 — can-pilot replaces both.",
     },
   ],
   query: [
@@ -653,6 +654,12 @@ const CLIENTS_DOWNLOAD: ApiEndpoint = {
       type: "string",
       description:
         "Pin the release, e.g. `2.0.1` — the version as `/api/v1/clients/latest` reports it, with no leading `v`. A pinned answer is `Cache-Control: public, max-age=604800, immutable`; unpinned it is `max-age=300`. A pin that is not the current version is redirected to the current one rather than silently serving different bytes than the URL promised.",
+    },
+    {
+      name: "platform",
+      type: "string",
+      description:
+        "Which package to download: a key of `platforms` in `/api/v1/clients/latest`, e.g. `osx-arm64`. Omitted, it is the default package.",
     },
   ],
   headers: [
@@ -666,7 +673,7 @@ const CLIENTS_DOWNLOAD: ApiEndpoint = {
   statuses: [
     {
       code: 200,
-      when: "The asset, as an attachment — `application/zip` (an app whose asset is not a zip is `application/octet-stream`).",
+      when: "The asset, as an attachment — `application/zip` for a `.zip`, `application/gzip` for a `.tar.gz`, otherwise `application/octet-stream`.",
     },
     { code: 206, when: "A range of it, when `Range` was sent." },
     {
@@ -675,7 +682,7 @@ const CLIENTS_DOWNLOAD: ApiEndpoint = {
     },
     {
       code: 404,
-      when: "`unknown_client` — an unknown or retired download product name.",
+      when: "`unknown_client` — an unknown or retired download product name; or `no_asset` — the release has no package for that `platform`.",
     },
     { code: 405, when: "`method_not_allowed` — anything but `GET` or `HEAD`." },
     {
@@ -760,13 +767,14 @@ const LOGS: ApiEndpoint = {
       code: 401,
       when: "`invalidCredentials` — CAN ID or password is wrong. One message for both cases, deliberately.",
     },
+    { code: 403, when: "`account_closed` — the account has been closed." },
     {
       code: 429,
       when: "Rate limited — per IP, per member, or after repeated failed sign-ins for that CAN ID.",
     },
     {
       code: 503,
-      when: "`unavailable` — log upload is not configured on this deployment.",
+      when: "`unavailable` — log upload is not configured on this deployment, or credentials cannot be checked right now.",
     },
   ],
   example: {
@@ -817,7 +825,7 @@ const OIDC_DISCOVERY: ApiEndpoint = {
   ],
   example: { request: `curl '{origin}/.well-known/openid-configuration'` },
   notes: [
-    "`grant_types_supported` lists `client_credentials` too. That grant exists only for service clients the network registers by hand, carrying service-only scopes; an application registered on this developer centre is refused it (`unauthorized_client`).",
+    "`grant_types_supported` lists `client_credentials` too. That grant exists only for service clients the network registers by hand, carrying service-only scopes; an application registered on this developer centre is refused it: 401 `invalid_client` for a public client, 400 `unauthorized_client` for a confidential one.",
   ],
 };
 
@@ -1010,9 +1018,12 @@ const OAUTH_TOKEN: ApiEndpoint = {
     },
     {
       code: 400,
-      when: "`invalid_request`, `invalid_grant` (bad/expired/replayed code or refresh token, a code or token issued to another client, `redirect_uri` mismatch, PKCE mismatch), `invalid_scope` (a refresh asked for more than the grant holds), `unsupported_grant_type`.",
+      when: "`invalid_request`, `invalid_grant` (bad/expired/replayed code or refresh token, a code or token issued to another client, `redirect_uri` mismatch, PKCE mismatch), `invalid_scope` (a refresh asked for more than the grant holds), `unauthorized_client` (a confidential client that is not a service client sent `client_credentials`), `unsupported_grant_type`.",
     },
-    { code: 401, when: "`invalid_client` — client authentication failed." },
+    {
+      code: 401,
+      when: "`invalid_client` — client authentication failed, or a public client sent `client_credentials`.",
+    },
     {
       code: 429,
       when: "Rate limited. Failures are counted in their own, much tighter bucket.",
@@ -1896,7 +1907,7 @@ const SERVERS: ApiEndpoint = {
   path: "/api/v1/servers",
   summary: "Where the network's FSD, voice and datafeed servers are.",
   body: [
-    "The addresses a client needs in order to connect, grouped by kind: `fsd` (FSD servers), `audio` (the Mumble voice server), `voice` (the newer can-voice server), `datafeed` (the live feed) and `automation` (the authenticated controller automation plane). Ask for this instead of compiling a hostname in — that is exactly what this endpoint exists to replace, and a client that reads it turns the network's next move into a row edit rather than a release.",
+    "The addresses a client needs in order to connect, grouped by kind: `fsd` (FSD servers), `audio` (the Mumble voice server), `voice` (can-voice servers), `datafeed` (the live feed) and `automation` (the authenticated controller automation plane). Ask for this instead of compiling a hostname in — that is exactly what this endpoint exists to replace, and a client that reads it turns the network's next move into a row edit rather than a release.",
     "Unauthenticated, and it has to be: a client must learn where FSD is *before* it can sign in, so the order does not reverse. Use `https://api.ceruleanavi.net/api/v1/servers`. The legacy address `https://ceruleanavi.net/api/v1/servers` is supported until 2026-12-31 inclusive and is not guaranteed from 2027-01-01.",
   ],
   auth: "none",
@@ -1918,30 +1929,43 @@ const SERVERS: ApiEndpoint = {
   "status": 200,
   "data": {
     "fsd": [
-      { "id": 1, "kind": "fsd", "name": "Tokyo",
-        "host": "fsd.ceruleanavi.net", "port": 6809, "location": "JP",
-        "capabilities": [] }
+      { "id": 1, "kind": "fsd", "name": "FSD",
+        "host": "fsd.ceruleanavi.net", "port": 6809,
+        "location": "Tokyo, Japan", "capabilities": [] },
+      { "id": 2, "kind": "fsd", "name": "FSD - HZ",
+        "host": "hz.cn.fsd.ceruleanavi.net", "port": 6809,
+        "location": "Hangzhou, China", "capabilities": [] },
+      { "id": 6, "kind": "fsd", "name": "CAN-beijing-FSD",
+        "host": "bj.cn.fsd.ceruleanavi.net", "port": 6809,
+        "location": "Beijing, china", "capabilities": [] },
+      { "id": 10, "kind": "fsd", "name": "FSD-HK",
+        "host": "hk.cn.fsd.ceruleanavi.net", "port": 6809,
+        "location": "Hongkong, China", "capabilities": [] }
     ],
     "audio": [
-      { "id": 2, "kind": "audio", "name": "Tokyo",
-        "host": "audio.ceruleanavi.net", "port": 64738, "location": "JP",
-        "capabilities": [] }
+      { "id": 7, "kind": "audio", "name": "CAN-beijing-mumble",
+        "host": "bj.cn.audio.ceruleanavi.net", "port": 64738,
+        "location": "Beijing, china", "capabilities": [] },
+      { "id": 11, "kind": "audio", "name": "audio-HK-mumble",
+        "host": "hk.cn.audio.ceruleanavi.net", "port": 64738,
+        "location": "Hongkong, China", "capabilities": [] }
     ],
     "voice": [],
     "datafeed": [
-      { "id": 3, "kind": "datafeed", "name": "Primary",
-        "url": "https://data.ceruleanavi.net", "capabilities": [] }
+      { "id": 3, "kind": "datafeed", "name": "Data",
+        "url": "https://data.ceruleanavi.net/v1/data.json",
+        "location": "Tokyo, Japan", "capabilities": [] }
     ],
     "automation": []
   },
-  "timestamp": "2026-08-19T10:31:02Z"
+  "timestamp": "2026-12-24T14:39:49Z"
 }`,
   },
   notes: [
     "**Fields that do not apply to a kind are absent, not `null`.** An `fsd`, `audio` or `voice` entry has `host` and `port` and no `url`; a `datafeed` or `automation` entry has an HTTPS `url` and neither. A client reading `port` off a datafeed row has misunderstood the kind, and an absent key says so louder than a null. `location` is absent when unset.",
     "`tlsPort` appears only on `fsd` entries that serve FSD over TLS; a client that sees it should connect there and never try the plaintext port. `capabilities` is always an array, possibly empty — an `automation` entry serves the shared automation plane only when it carries `atc:automation`.",
     "**`audio` and `voice` are different protocols that can share a host and port** (both listen on 64738). Ask for the kind your client speaks and ignore the rest.",
-    "**A `datafeed` entry's `url` is an origin, not a path.** The feed publishes two paths under it (`/v1/data.json` and `/v1/events`) and different clients want different ones, so storing a complete URL could only ever satisfy one of them. Append the path you need.",
+    "**A `datafeed` entry's `url` may include a path.** Today it is the full `/v1/data.json` address. Take the URL's origin and append the path you need: `/v1/data.json` or `/v1/events`.",
     'Retired servers are omitted from this list but are not deleted upstream — the row survives so that "where is your client pointed" stays answerable when somebody cannot connect.',
     "Cached for an hour (`Cache-Control: public, max-age=3600`). Respect it; the list changes a few times a year.",
   ],
@@ -1973,7 +1997,7 @@ const META_NAVDATA: ApiEndpoint = {
     "cycle": "2610",
     "version": "1",
     "valid_from": "2026-10-01",
-    "valid_to": "2026-10-28",
+    "valid_to": "2026-10-29",
     "expired": false,
     "status": "current"
   },
@@ -1981,7 +2005,7 @@ const META_NAVDATA: ApiEndpoint = {
 }`,
   },
   notes: [
-    "`status` is `current`, `future` (the cycle has not started yet) or `expired`. `valid_from` and `valid_to` are `YYYY-MM-DD`; `cycle` is four digits.",
+    "`status` is `current`, `future` (the cycle has not started yet) or `expired`. `valid_from` and `valid_to` are `YYYY-MM-DD`; `cycle` is four digits. `valid_to` is exclusive: `expired` becomes `true` at 00:00 UTC on that date.",
     "Keys are `snake_case` here, unlike most of can-api.",
   ],
 };
@@ -2153,7 +2177,7 @@ export const NOT_PUBLIC: { path: string; reason: string }[] = [
   {
     path: "/api/v1/bridge/*, /api/v1/atc/* and /healthz (can-fsd)",
     reason:
-      "The FSD daemon's other HTTP routes: a key-guarded copy of the datafeed for the network's own relays, the controller automation plane (its own token, obtained with the network password), and a health probe. None is a third-party surface.",
+      "The FSD daemon's other HTTP routes: a copy of the datafeed for the network's own relays, the controller automation plane, and a health probe. None is a third-party surface.",
   },
   {
     path: "/api/v1/leaderboard",
@@ -2221,7 +2245,7 @@ export const NOT_PUBLIC: { path: string; reason: string }[] = [
   {
     path: "/api/v1/dev/clients",
     reason:
-      "What this developer centre uses to register your applications. It needs the `apps:manage` scope, which is deliberately not self-serviceable — an application that could grant itself that scope could repoint another application's redirect URI and collect its next authorization code.",
+      "What this developer centre uses to register your applications. It needs an account with developer access and the `apps:manage` scope, which is deliberately not self-serviceable — an application that could grant itself that scope could repoint another application's redirect URI and collect its next authorization code.",
   },
   {
     path: "/api/v1/pilot/authorizations",
