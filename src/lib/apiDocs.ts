@@ -1986,7 +1986,7 @@ const META_NAVDATA: ApiEndpoint = {
     { code: 200, when: "The cycle. `Cache-Control: no-store`." },
     {
       code: 503,
-      when: "`navDataUnavailable`, `navDataMetadataMissing` or `navDataMetadataInvalid` — no navigation data, or no usable cycle information for it, on this instance.",
+      when: "`navDataUnavailable` — the navigation database could not be reached, or holds no navigation data.",
     },
   ],
   example: {
