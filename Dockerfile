@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Astro SSR（standalone Node 适配器）。运行镜像只带 dist/、生产依赖和启动脚本。
-FROM oven/bun:1 AS build
+FROM oven/bun:1.4.5 AS build
 WORKDIR /app
 
 # 先只拷 manifest，让依赖层在源码变动时仍然命中缓存。
