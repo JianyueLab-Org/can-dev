@@ -413,7 +413,7 @@ const TRACK: ApiEndpoint = {
   path: "/api/v1/track",
   summary: "The flown track of one aircraft.",
   body: [
-    "Sampled positions written by the FSD server as a pilot flies, read back for the radar to draw. The window is the pilot's **current** session — the track starts at the logon time of their open flight record, so a reconnect starts a fresh line instead of drawing a straight jump from wherever the last flight ended. With no open session it falls back to the last three hours, which keeps a just-landed aircraft on screen.",
+    "Sampled positions written by the FSD server as a pilot flies, read back for the radar to draw. The window is the pilot's **current** session — the track starts at the logon time of their open flight record, so a reconnect starts a fresh line instead of drawing a straight jump from wherever the last flight ended. **A pilot who is not connected has no public track**: the answer is an empty one.",
   ],
   auth: "none",
   cors: true,
@@ -436,7 +436,7 @@ const TRACK: ApiEndpoint = {
   statuses: [
     {
       code: 200,
-      when: "The track. `points` is empty when nothing was recorded, and `callsign` is `null` when there is neither an open session nor a recorded point to name it from.",
+      when: "The track. `points` is empty when nothing was recorded. When the pilot is not connected, `points` is empty and `callsign` is `null`.",
     },
     {
       code: 400,
@@ -468,7 +468,7 @@ const TRACK: ApiEndpoint = {
 }`,
   },
   notes: [
-    "A point is `[latitude, longitude, altitude in feet, unix milliseconds]`, oldest first. `since` is where the window starts, as RFC 3339 UTC.",
+    "A point is `[latitude, longitude, altitude in feet, unix milliseconds]`, oldest first. `since` is where the window starts, as RFC 3339 UTC; when the pilot is not connected it is the time of the request.",
     "Positions at exactly 0/0 are excluded: a simulator that has not finished initialising reports them, and one such row drags the drawn track out to the Gulf of Guinea and back.",
     "Error bodies carry a short `error` **key** to branch on; `message` is for a human and may change.",
   ],
@@ -1207,9 +1207,13 @@ const DATAFEED: ApiEndpoint = {
   ],
   auth: "none",
   cors: true,
-  limitScope: "—",
+  limitScope: "300 a minute per IP, shared with `status.json`",
   statuses: [
     { code: 200, when: "The feed. Every array is present, possibly empty." },
+    {
+      code: 429,
+      when: 'Rate limited — `{"error": "too many requests"}` with `Retry-After`.',
+    },
   ],
   example: {
     request: "curl '{origin}/v1/data.json'",
@@ -1222,7 +1226,7 @@ const DATAFEED: ApiEndpoint = {
   },
   "pilots": [
     {
-      "cid": "1234", "callsign": "CCA1501", "name": "Someone",
+      "cid": "1234", "callsign": "CCA1501", "name": "",
       "visual_range": 40, "logon_time": "2026-08-19 09:14:22",
       "send_time": 1787136661.42, "position_time": 1787136661.12,
       "latitude": 40.0741, "longitude": 116.5908,
@@ -1243,7 +1247,7 @@ const DATAFEED: ApiEndpoint = {
   ],
   "controllers": [
     {
-      "cid": "5678", "callsign": "ZBAA_APP", "name": "Someone Else",
+      "cid": "5678", "callsign": "ZBAA_APP", "name": "",
       "frequency": "120.500", "facility": 5, "type": 2, "rating": 4,
       "server": "CAN BETA TEST", "visual_range": 150,
       "text_atis": ["ZBAA APPROACH ONLINE"],
@@ -1255,6 +1259,7 @@ const DATAFEED: ApiEndpoint = {
 }`,
   },
   notes: [
+    "`name`, `flight_plan.remarks` and `flight_plan.raw_data` are always empty strings here and on `/v1/events`. The keys remain for compatibility.",
     "The feed can gain new fields. Consumers should ignore keys they do not recognize.",
     "Position and attitude keys (`latitude`, `longitude`, `altitude`, `groundspeed`, `transponder`, `heading`, `pitch`, `bank`) are **absent** until the pilot's first position packet arrives, rather than present and zero.",
     "`position_time` is the last coordinate update in Unix seconds (fractional), omitted until coordinates arrive. `send_time` tracks the last position packet and can advance without a new coordinate sample. Use `position_time` for coordinate freshness.",
@@ -1265,7 +1270,7 @@ const DATAFEED: ApiEndpoint = {
     "`general.socket` and `general.user` always report the same number. They were separate counters in the Python server; a connection is only registered once here. The keys stay for compatibility.",
     "`update` and every `logon_time` are `YYYY-MM-DD HH:MM:SS` in **UTC with no zone marker**. Parse them as UTC; the server converts explicitly rather than relying on its own `TZ`.",
     "`tracked_by` is the callsign of the controller holding the radar track, and `track` is the full server-owned state (`owner`, `handoff_peer`, `status` of `owned` / `pending_handoff` / `handoff_accepted`). A client must read these rather than decide locally — two workstations disagreeing about who holds an aircraft is the bug this prevents.",
-    "There is no rate limit on can-fsd's HTTP routes. That is not an invitation: the document is rebuilt on every request. Poll no faster than once a second, and prefer `/v1/events` below, which exists precisely so you do not have to poll at all.",
+    "The document is rebuilt on every request. Poll no faster than once a second, and prefer `/v1/events` below, which exists precisely so you do not have to poll at all.",
   ],
 };
 
@@ -1282,9 +1287,13 @@ const DATAFEED_EVENTS: ApiEndpoint = {
   ],
   auth: "none",
   cors: true,
-  limitScope: "—",
+  limitScope: "20 open streams per IP",
   statuses: [
     { code: 200, when: "`text/event-stream`, held open." },
+    {
+      code: 429,
+      when: 'Too many open streams — `{"error": "too many requests"}` with `Retry-After`.',
+    },
     {
       code: 404,
       when: "An older can-fsd that predates the stream. Fall back to polling `/v1/data.json` — a client should do this automatically rather than fail.",
@@ -1328,8 +1337,14 @@ const DATAFEED_STATUS: ApiEndpoint = {
   ],
   auth: "none",
   cors: true,
-  limitScope: "—",
-  statuses: [{ code: 200, when: "The counts." }],
+  limitScope: "300 a minute per IP, shared with `data.json`",
+  statuses: [
+    { code: 200, when: "The counts." },
+    {
+      code: 429,
+      when: 'Rate limited — `{"error": "too many requests"}` with `Retry-After`.',
+    },
+  ],
   example: {
     request: "curl '{origin}/api/v1/data/status.json'",
     response: `{ "version": "CAN BETA TEST", "online": 3 }`,
